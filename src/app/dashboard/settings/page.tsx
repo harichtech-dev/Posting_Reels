@@ -39,7 +39,7 @@ const platformConfigs: PlatformConfig[] = [
     gradient: "linear-gradient(45deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888)",
     color: "#dc2743",
     authRoute: "/api/auth/facebook",
-    note: "Facebook Page se linked Instagram Business account tumhare Facebook connect ke saath khud connect ho jaayega.",
+    note: "Your Instagram Business account linked to a Facebook Page will connect automatically when you connect Facebook.",
   },
   {
     id: "twitter",
@@ -68,15 +68,15 @@ const platformConfigs: PlatformConfig[] = [
 ];
 
 const ERROR_MESSAGES: Record<string, string> = {
-  not_configured: "Ye platform abhi App ID/Secret ke saath configure nahi hai. .env.local check karo.",
-  cancelled: "Connection cancel kar diya gaya.",
-  missing_code: "Authorization code nahi mila. Dubara try karo.",
-  state_mismatch: "Security check fail hua. Dubara try karo.",
-  session_expired: "Session expire ho gaya. Login karke dubara try karo.",
-  token_exchange: "Platform se token nahi mil paaya. Dubara try karo.",
-  user_not_found: "User nahi mila.",
-  no_facebook_page: "Tumhare Facebook account se koi Page nahi mila.",
-  server_error: "Kuch galat ho gaya. Thodi der me try karo.",
+  not_configured: "This platform is not configured yet. Please check your .env.local file.",
+  cancelled: "Connection was cancelled.",
+  missing_code: "Authorization code not found. Please try again.",
+  state_mismatch: "Security check failed. Please try again.",
+  session_expired: "Session expired. Please login again.",
+  token_exchange: "Could not retrieve token from platform. Please try again.",
+  user_not_found: "User not found.",
+  no_facebook_page: "No Facebook Page found on your account.",
+  server_error: "Something went wrong. Please try again later.",
 };
 
 function SettingsPageInner() {
@@ -209,7 +209,7 @@ function SettingsPageInner() {
                   </>
                 ) : (
                   <p className="text-sm" style={{ color: "#7F7F7F" }}>
-                    {config.note ?? `Ek click me apna ${config.label} account connect karo.`}
+                    {config.note ?? `Connect your ${config.label} account with one click.`}
                   </p>
                 )}
               </div>
