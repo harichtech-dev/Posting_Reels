@@ -1,0 +1,88 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: #FFFFFF;
+    --foreground: #1A1A1A;
+    --accent: #7F7F7F;
+    --accent-light: #999999;
+    --accent-dark: #5A5A5A;
+    --surface: #F5F5F5;
+    --surface-light: #EBEBEB;
+    --surface-lighter: #D9D9D9;
+    --text-primary: #1A1A1A;
+    --text-secondary: #7F7F7F;
+    --text-muted: #7F7F7F;
+    --border-default: #E0E0E0;
+    --border-strong: #CCCCCC;
+  }
+
+  * {
+    border-color: var(--border-default);
+  }
+
+  body {
+    @apply antialiased transition-colors duration-200;
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+}
+
+@layer components {
+  .skeleton {
+    @apply relative overflow-hidden rounded;
+    background-color: var(--surface-light);
+  }
+
+  .skeleton::after {
+    content: "";
+    @apply absolute inset-0;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.04),
+      transparent
+    );
+    background-size: 200% 100%;
+    animation: shimmer 2s infinite linear;
+  }
+
+  .card-hover {
+    @apply transition-all duration-200;
+  }
+
+  .card-hover:hover {
+    @apply -translate-y-0.5 shadow-lg;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-lighter) transparent;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: var(--surface-lighter);
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .safe-area-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
