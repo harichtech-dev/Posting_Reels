@@ -12,10 +12,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Unauthorized - please log in again" }, { status: 401 });
     }
 
-    const { platform } = await req.json();
+    const { accountId, platform } = await req.json();
 
-    if (!platform) {
-      return NextResponse.json({ error: "platform is required" }, { status: 400 });
+    if (!accountId && !platform) {
+      return NextResponse.json({ error: "accountId is required" }, { status: 400 });
     }
 
     await connectDB();
@@ -25,9 +25,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "User not found - your account may have been deleted" }, { status: 404 });
     }
 
-    const deletedAccount = await Account.findOneAndDelete({ userId: user._id, platform });
+    const query = accountId
+      ? { _id: accountId, userId: user._id }
+      : { userId: user._id, platform };
+
+    const deletedAccount = await Account.findOneAndDelete(query);
     if (!deletedAccount) {
-      return NextResponse.json({ error: "Platform not connected" }, { status: 404 });
+      return NextResponse.json({ error: "Account not found" }, { status: 404 });
+    }
+
+    // If no accounts of this platform remain, drop it from the user's
+    // connectedPlatforms list too.
+    const remaining = await Account.countDocuments({ userId: user._id, platform: deletedAccount.platform });
+    if (remaining === 0) {
+      user.connectedPlatforms = user.connectedPlatforms.filter((p: string) => p !== deletedAccount.platform);
+      await user.save();
     }
 
     return NextResponse.json({ success: true, message: "Disconnected successfully" });

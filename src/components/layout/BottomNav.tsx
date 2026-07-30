@@ -6,15 +6,17 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
   PenSquare,
+  CalendarClock,
   History,
-  Settings,
+  Share2,
 } from "lucide-react";
 
 const navItems = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard },
   { href: "/dashboard/compose", label: "Compose", icon: PenSquare },
+  { href: "/dashboard/schedule", label: "Schedule", icon: CalendarClock },
   { href: "/dashboard/history", label: "History", icon: History },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings },
+  { href: "/dashboard/settings", label: "Social Media", icon: Share2 },
 ];
 
 export function BottomNav() {

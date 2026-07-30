@@ -109,8 +109,16 @@ export async function GET(req: Request) {
     cookieStore.delete("tw_oauth_verifier");
 
     return NextResponse.redirect(`${appUrl}/dashboard/settings?connected=twitter`);
-  } catch (err) {
+  } catch (err: any) {
     console.error("Twitter OAuth callback error:", err);
+    if (err?.code === 11000) {
+      console.error("[Twitter] E11000 duplicate key error:", JSON.stringify(err.keyPattern));
+      return NextResponse.redirect(
+        `${appUrl}/dashboard/settings?error=duplicate_key&detail=${encodeURIComponent(
+          `Stale index detected: ${JSON.stringify(err.keyPattern)}. Run: npx tsx scripts/fix-account-index.ts`
+        )}`
+      );
+    }
     return NextResponse.redirect(`${appUrl}/dashboard/settings?error=server_error`);
   }
 }

@@ -20,13 +20,18 @@ export async function GET() {
     }
 
     const accounts = await Account.find({ userId: user._id })
-      .select("platform platformUsername platformUserId")
+      .select("platform platformUsername platformUserId platformAvatar platformName parentPageId")
+      .sort({ createdAt: 1 })
       .lean();
 
     const safeAccounts = accounts.map((acct) => ({
+      id: String(acct._id),
       platform: acct.platform,
       platformUsername: acct.platformUsername,
       platformUserId: acct.platformUserId,
+      platformAvatar: acct.platformAvatar,
+      platformName: acct.platformName,
+      parentPageId: acct.parentPageId,
       isConnected: true,
     }));
 

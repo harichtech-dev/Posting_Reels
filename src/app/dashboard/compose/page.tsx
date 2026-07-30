@@ -1,18 +1,20 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { EditorPanel } from "@/components/compose/EditorPanel";
 import { PreviewPanel } from "@/components/compose/PreviewPanel";
-import { PlatformSelector } from "@/components/compose/PlatformSelector";
+import { AccountSelector } from "@/components/compose/AccountSelector";
 import { PublishButton } from "@/components/compose/PublishButton";
 import { Card } from "@/components/ui/Card";
 import { CardSkeleton } from "@/components/ui/Skeleton";
 import toast from "react-hot-toast";
-import type { Platform, PublishResult, PlatformStatus } from "@/types";
+import type { Platform, PublishResult, PlatformStatus, ConnectedAccount } from "@/types";
 
 interface PlatformResult {
+  accountId: string;
   platform: string;
+  accountLabel?: string;
   success: boolean;
   externalId?: string;
   error?: string;
@@ -22,23 +24,35 @@ export default function ComposePage() {
   const { data: session, status: sessionStatus } = useSession();
   const [content, setContent] = useState("");
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
-  const [selectedPlatforms, setSelectedPlatforms] = useState<Platform[]>([]);
+  const [collaborators, setCollaborators] = useState<string[]>([]);
+  const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
   const [results, setResults] = useState<
-    Record<Platform, { status: PlatformStatus; error?: string }>
-  >({
-    instagram: { status: "idle" },
-    facebook: { status: "idle" },
-    twitter: { status: "idle" },
-    youtube: { status: "idle" },
-    linkedin: { status: "idle" },
-  });
+    Record<string, { status: PlatformStatus; error?: string }>
+  >({});
+
+  useEffect(() => {
+    fetch("/api/accounts")
+      .then((r) => r.json())
+      .then((data) => setAccounts(data.accounts ?? []))
+      .catch(() => setAccounts([]));
+  }, []);
+
+  const selectedPlatforms: Platform[] = Array.from(
+    new Set(
+      selectedAccountIds
+        .map((id) => accounts.find((a) => a.id === id)?.platform)
+        .filter(Boolean) as Platform[]
+    )
+  );
+
+  const resetResults = () => setResults({});
 
   const handlePublish = useCallback(async (): Promise<PublishResult[]> => {
-    if (!session?.user?.email || selectedPlatforms.length === 0) return [];
+    if (!session?.user?.email || selectedAccountIds.length === 0) return [];
 
-    // Set all selected platforms to loading
-    const newResults = { ...results };
-    selectedPlatforms.forEach((p) => { newResults[p] = { status: "loading" }; });
+    const newResults: Record<string, { status: PlatformStatus; error?: string }> = { ...results };
+    selectedAccountIds.forEach((id) => { newResults[id] = { status: "loading" }; });
     setResults(newResults);
 
     try {
@@ -48,7 +62,8 @@ export default function ComposePage() {
         body: JSON.stringify({
           content,
           mediaUrls,
-          platforms: selectedPlatforms,
+          accountIds: selectedAccountIds,
+          collaborators,
         }),
       });
 
@@ -56,48 +71,35 @@ export default function ComposePage() {
 
       if (!res.ok) throw new Error(data.error ?? "Publish failed");
 
-      // Handle per-platform results from API
       const platformResults: PlatformResult[] = data.platformResults ?? [];
-      const updated = { ...results };
+      const updated: Record<string, { status: PlatformStatus; error?: string }> = { ...results };
 
-      if (platformResults.length > 0) {
-        // Use per-platform results
-        for (const pr of platformResults) {
-          const platform = pr.platform as Platform;
-          if (selectedPlatforms.includes(platform)) {
-            updated[platform] = {
-              status: pr.success ? "success" : "error",
-              error: pr.error,
-            };
-          }
-        }
-      } else {
-        // Fallback: mark all as success
-        selectedPlatforms.forEach((p) => {
-          updated[p] = { status: "success" };
-        });
+      for (const pr of platformResults) {
+        updated[pr.accountId] = {
+          status: pr.success ? "success" : "error",
+          error: pr.error,
+        };
       }
-
       setResults(updated);
 
-      // Show appropriate toast
-      const succeeded = platformResults.filter((r) => r.success).map((r) => r.platform);
+      const succeeded = platformResults.filter((r) => r.success);
       const failed = platformResults.filter((r) => !r.success);
 
+      const label = (r: PlatformResult) => r.accountLabel || r.platform;
+
       if (failed.length === 0) {
-        toast.success(`Published to ${succeeded.join(", ")}`);
+        toast.success(`Published to ${succeeded.map(label).join(", ")}`);
       } else if (succeeded.length > 0) {
-        toast.success(`Published to ${succeeded.join(", ")}`);
-        failed.forEach((f) => toast.error(`${f.platform}: ${f.error}`, { duration: 5000 }));
+        toast.success(`Published to ${succeeded.map(label).join(", ")}`);
+        failed.forEach((f) => toast.error(`${label(f)}: ${f.error}`, { duration: 5000 }));
       } else {
-        toast.error(`Failed: ${failed[0]?.error ?? "All platforms failed"}`, { duration: 6000 });
+        toast.error(`Failed: ${failed[0]?.error ?? "All accounts failed"}`, { duration: 6000 });
       }
 
-      // Only clear form if at least one succeeded
       if (succeeded.length > 0) {
         setContent("");
         setMediaUrls([]);
-        setSelectedPlatforms([]);
+        setSelectedAccountIds([]);
       }
 
       return platformResults.map((pr) => ({
@@ -108,29 +110,47 @@ export default function ComposePage() {
       }));
     } catch (err) {
       const message = err instanceof Error ? err.message : "Publish failed";
-      const updated = { ...results };
-      selectedPlatforms.forEach((p) => {
-        updated[p] = { status: "error", error: message };
-      });
+      const updated: Record<string, { status: PlatformStatus; error?: string }> = { ...results };
+      selectedAccountIds.forEach((id) => { updated[id] = { status: "error", error: message }; });
       setResults(updated);
       toast.error(`Failed: ${message}`);
-      return selectedPlatforms.map((p) => ({
-        platform: p,
+      return selectedAccountIds.map((id) => ({
+        platform: (accounts.find((a) => a.id === id)?.platform ?? "facebook") as Platform,
         success: false,
         error: message,
       }));
     }
-  }, [content, mediaUrls, selectedPlatforms, session, results]);
+  }, [content, mediaUrls, selectedAccountIds, session, results, accounts]);
 
-  const resetResults = () => {
-    setResults({
-      instagram: { status: "idle" },
-      facebook: { status: "idle" },
-      twitter: { status: "idle" },
-      youtube: { status: "idle" },
-      linkedin: { status: "idle" },
-    });
-  };
+  const handleSchedule = useCallback(async (scheduledAt: string): Promise<void> => {
+    if (!session?.user?.email || selectedAccountIds.length === 0) return;
+
+    try {
+      const res = await fetch("/api/posts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content,
+          mediaUrls,
+          accountIds: selectedAccountIds,
+          collaborators,
+          scheduledAt,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.error ?? "Schedule failed");
+
+      toast.success(data.message || `Scheduled for ${new Date(scheduledAt).toLocaleString()}`);
+      setContent("");
+      setMediaUrls([]);
+      setSelectedAccountIds([]);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Schedule failed";
+      toast.error(`Failed: ${message}`);
+    }
+  }, [content, mediaUrls, selectedAccountIds, collaborators, session]);
 
   if (sessionStatus === "loading") {
     return (
@@ -144,9 +164,9 @@ export default function ComposePage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <PlatformSelector
-        selected={selectedPlatforms}
-        onChange={(p) => { setSelectedPlatforms(p); resetResults(); }}
+      <AccountSelector
+        selectedAccountIds={selectedAccountIds}
+        onChange={(ids) => { setSelectedAccountIds(ids); resetResults(); }}
         results={results}
       />
 
@@ -158,6 +178,8 @@ export default function ComposePage() {
             mediaUrls={mediaUrls}
             onMediaChange={setMediaUrls}
             selectedPlatforms={selectedPlatforms}
+            collaborators={collaborators}
+            onCollaboratorsChange={setCollaborators}
           />
         </Card>
 
@@ -174,8 +196,9 @@ export default function ComposePage() {
         <div className="relative">
           <PublishButton
             content={content}
-            platforms={selectedPlatforms}
+            platforms={selectedAccountIds}
             onPublish={handlePublish}
+            onSchedule={handleSchedule}
           />
         </div>
       </Card>

@@ -90,6 +90,8 @@ export async function GET(req: Request) {
         // Google only sends refresh_token on first-ever consent; keep old one if missing this time
         ...(tokenData.refresh_token ? { refreshToken: tokenData.refresh_token } : {}),
         expiresAt,
+        appId: clientId,
+        appSecret: clientSecret,
         platformUserId: channel?.id ?? "unknown",
         platformUsername: channel?.snippet?.title ?? "YouTube Channel",
       },
@@ -104,8 +106,16 @@ export async function GET(req: Request) {
     cookieStore.delete("yt_oauth_state");
 
     return NextResponse.redirect(`${appUrl}/dashboard/settings?connected=youtube`);
-  } catch (err) {
-    console.error("YouTube OAuth callback error:", err);
+  } catch (err: any) {
+    console.error("[YouTube] OAuth callback error:", err);
+    if (err?.code === 11000) {
+      console.error("[YouTube] E11000 duplicate key error:", JSON.stringify(err.keyPattern));
+      return NextResponse.redirect(
+        `${appUrl}/dashboard/settings?error=duplicate_key&detail=${encodeURIComponent(
+          `Stale index detected: ${JSON.stringify(err.keyPattern)}. Run: npx tsx scripts/fix-account-index.ts`
+        )}`
+      );
+    }
     return NextResponse.redirect(`${appUrl}/dashboard/settings?error=server_error`);
   }
 }

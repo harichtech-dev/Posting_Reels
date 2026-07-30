@@ -14,7 +14,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { content, mediaUrls, platforms } = await req.json();
+    const { content, mediaUrls, accountIds, platforms, collaborators, scheduledAt } = await req.json();
 
     await connectDB();
 
@@ -27,8 +27,27 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Content is required" }, { status: 400 });
     }
 
-    if (!platforms || platforms.length === 0) {
-      return NextResponse.json({ error: "At least one platform is required" }, { status: 400 });
+    // Resolve which specific connected accounts to publish to.
+    let targetAccounts: { _id: unknown; platform: string; platformUsername?: string }[] = [];
+
+    if (accountIds && accountIds.length > 0) {
+      targetAccounts = await Account.find({ _id: { $in: accountIds }, userId: user._id })
+        .select("platform platformUsername")
+        .lean();
+    } else if (platforms && platforms.length > 0) {
+      for (const p of platforms) {
+        const acct = await Account.findOne({ userId: user._id, platform: p })
+          .select("platform platformUsername")
+          .lean();
+        if (acct) targetAccounts.push(acct);
+      }
+    }
+
+    if (targetAccounts.length === 0) {
+      return NextResponse.json(
+        { error: "At least one connected account is required" },
+        { status: 400 }
+      );
     }
 
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "";
@@ -45,39 +64,72 @@ export async function POST(req: Request) {
       }
     }
 
+    // Determine if this is a scheduled or immediate publish
+    const isScheduled = scheduledAt && new Date(scheduledAt) > new Date();
+
+    if (isScheduled) {
+      // Scheduled: store the post but don't publish yet
+      const post = await Post.create({
+        userId: user._id,
+        content: content.trim(),
+        mediaUrls: mediaUrls ?? [],
+        collaborators: collaborators ?? [],
+        scheduledAt: new Date(scheduledAt),
+        platforms: targetAccounts.map((a) => ({
+          platform: a.platform,
+          accountId: a._id,
+          accountLabel: a.platformUsername,
+          status: "scheduled" as const,
+        })),
+      });
+
+      return NextResponse.json(
+        {
+          id: post._id,
+          message: `Scheduled for ${new Date(scheduledAt).toLocaleString()}`,
+          post,
+        },
+        { status: 201 }
+      );
+    }
+
+    // Immediate publish: existing behavior
     console.log("=== Publish Request ===");
     console.log("User:", session.user.email);
-    console.log("Platforms:", platforms);
+    console.log("Target accounts:", targetAccounts.map((a) => `${a.platform}:${a.platformUsername}`));
 
     const post = await Post.create({
       userId: user._id,
       content: content.trim(),
       mediaUrls: mediaUrls ?? [],
-      platforms: platforms.map((p: string) => ({
-        platform: p,
+      collaborators: collaborators ?? [],
+      platforms: targetAccounts.map((a) => ({
+        platform: a.platform,
+        accountId: a._id,
+        accountLabel: a.platformUsername,
         status: "pending" as const,
       })),
     });
 
-    const platformResults: { platform: string; success: boolean; externalId?: string; error?: string }[] = [];
+    const platformResults: {
+      accountId: string;
+      platform: string;
+      accountLabel?: string;
+      success: boolean;
+      externalId?: string;
+      error?: string;
+    }[] = [];
 
-    for (const platformName of platforms) {
-      const account = await Account.findOne({ userId: user._id, platform: platformName });
-      if (!account) {
-        platformResults.push({
-          platform: platformName,
-          success: false,
-          error: `${platformName} not connected. Connect in Settings.`,
-        });
-        continue;
-      }
-
-      const platform = getPlatform(platformName);
+    for (const account of targetAccounts) {
+      const accountIdStr = String(account._id);
+      const platform = getPlatform(account.platform);
       if (!platform) {
         platformResults.push({
-          platform: platformName,
+          accountId: accountIdStr,
+          platform: account.platform,
+          accountLabel: account.platformUsername,
           success: false,
-          error: `No service for ${platformName}`,
+          error: `No service for ${account.platform}`,
         });
         continue;
       }
@@ -87,11 +139,20 @@ export async function POST(req: Request) {
           userId: user._id.toString(),
           content: content.trim(),
           mediaUrls: absoluteMediaUrls,
+          accountId: accountIdStr,
+          collaborators: collaborators ?? [],
         });
-        platformResults.push({ platform: platformName, ...result });
+        platformResults.push({
+          accountId: accountIdStr,
+          platform: account.platform,
+          accountLabel: account.platformUsername,
+          ...result,
+        });
       } catch (err) {
         platformResults.push({
-          platform: platformName,
+          accountId: accountIdStr,
+          platform: account.platform,
+          accountLabel: account.platformUsername,
           success: false,
           error: err instanceof Error ? err.message : "Unknown error",
         });
@@ -99,7 +160,7 @@ export async function POST(req: Request) {
     }
 
     for (const result of platformResults) {
-      const entry = post.platforms.find((p) => p.platform === result.platform);
+      const entry = post.platforms.find((p) => String(p.accountId) === result.accountId);
       if (entry) {
         entry.status = result.success ? "published" : "failed";
         entry.externalId = result.externalId;
@@ -111,11 +172,14 @@ export async function POST(req: Request) {
     await post.save();
 
     const allSuccess = platformResults.every((r) => r.success);
+    const succeededLabels = platformResults.filter((r) => r.success).map((r) => r.accountLabel || r.platform);
 
     return NextResponse.json(
       {
         id: post._id,
-        message: allSuccess ? `Published to ${platforms.join(", ")}` : "Some platforms failed",
+        message: allSuccess
+          ? `Published to ${succeededLabels.join(", ")}`
+          : "Some accounts failed",
         post,
         platformResults,
       },
@@ -159,7 +223,7 @@ export async function DELETE(req: Request) {
         const platform = getPlatform(p.platform);
         if (platform) {
           try {
-           const result = await platform.deletePost(p.externalId, String(user._id));
+            const result = await platform.deletePost(p.externalId, String(user._id));
             deleteResults.push({ platform: p.platform, ...result });
           } catch (err) {
             deleteResults.push({

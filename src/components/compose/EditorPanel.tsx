@@ -12,6 +12,8 @@ interface EditorPanelProps {
   mediaUrls: string[];
   onMediaChange: (urls: string[]) => void;
   selectedPlatforms: Platform[];
+  collaborators: string[];
+  onCollaboratorsChange: (collaborators: string[]) => void;
 }
 
 const platformLimits: Record<Platform, number> = {
@@ -28,6 +30,8 @@ export function EditorPanel({
   mediaUrls,
   onMediaChange,
   selectedPlatforms,
+  collaborators,
+  onCollaboratorsChange,
 }: EditorPanelProps) {
   const [uploading, setUploading] = useState(false);
 
@@ -167,6 +171,52 @@ export function EditorPanel({
           </>
         )}
       </label>
+
+      {selectedPlatforms.includes("instagram") && (
+        <div className="space-y-2">
+          <label className="block text-sm font-medium" style={{ color: "#7F7F7F" }}>
+            Instagram Collaborators (optional)
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {collaborators.map((user, i) => (
+              <span
+                key={i}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium"
+                style={{ backgroundColor: "#F3E8FF", color: "#7C3AED" }}
+              >
+                @{user}
+                <button
+                  type="button"
+                  onClick={() => onCollaboratorsChange(collaborators.filter((_, j) => j !== i))}
+                  className="hover:text-red-500 transition-colors"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+          <input
+            type="text"
+            placeholder="Type Instagram username and press Enter"
+            className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:border-purple-400"
+            style={{ backgroundColor: "#F5F5F5", borderColor: "#E0E0E0", color: "#1A1A1A" }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                const input = e.target as HTMLInputElement;
+                const username = input.value.trim().replace(/^@/, "");
+                if (username && !collaborators.includes(username)) {
+                  onCollaboratorsChange([...collaborators, username]);
+                  input.value = "";
+                }
+              }
+            }}
+          />
+          <p className="text-xs" style={{ color: "#B0B0B0" }}>
+            Collaborators will be tagged in your Instagram post. They'll receive a request to approve.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

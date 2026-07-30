@@ -4,13 +4,13 @@ import crypto from "crypto";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(req: Request) {
   const clientId = process.env.LINKEDIN_CLIENT_ID;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL;
 
   if (!clientId || !appUrl) {
     return NextResponse.json(
-      { error: "LinkedIn App not configured. Set LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET in .env.local" },
+      { error: "LinkedIn App not configured. Please contact support." },
       { status: 500 }
     );
   }
@@ -19,6 +19,9 @@ export async function GET() {
   if (!session?.user?.email) {
     return NextResponse.redirect(new URL("/login", appUrl));
   }
+
+  const { searchParams } = new URL(req.url);
+  const addAnother = searchParams.get("add") === "1";
 
   const redirectUri = `${appUrl}/api/auth/linkedin/callback`;
   const state = crypto.randomBytes(16).toString("hex");
@@ -31,8 +34,22 @@ export async function GET() {
     path: "/",
   });
 
-  // openid + profile => get user identity (OIDC), w_member_social => allow posting
-  const scopes = ["openid", "profile", "email", "w_member_social"].join(" ");
+  // Save whether this is an "add another" attempt
+  if (addAnother) {
+    cookies().set("li_add_another", "1", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 60 * 10,
+      path: "/",
+    });
+  }
+
+  // Scopes:
+  // - openid, profile, email: OIDC identity
+  // - w_member_social: post as member
+  // - rw_organization_social: post as organization (requires Community Management API product)
+const scopes = ["openid", "profile", "email", "w_member_social"].join(" ");
 
   const authUrl =
     `https://www.linkedin.com/oauth/v2/authorization` +

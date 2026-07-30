@@ -6,8 +6,9 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
   PenSquare,
+  CalendarClock,
   History,
-  Settings,
+  Share2,
   BarChart3,
   LogOut,
   X,
@@ -19,9 +20,10 @@ import Image from "next/image";
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/dashboard/compose", label: "Compose", icon: PenSquare },
+  { href: "/dashboard/schedule", label: "Schedule", icon: CalendarClock },
   { href: "/dashboard/history", label: "History", icon: History },
   { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings },
+  { href: "/dashboard/settings", label: "Social Media", icon: Share2 },
 ];
 
 interface SidebarProps {

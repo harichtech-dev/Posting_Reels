@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Send, Calendar, Loader2 } from "lucide-react";
-import type { Platform, PublishResult } from "@/types";
+import toast from "react-hot-toast";
+import type { PublishResult } from "@/types";
 
 interface PublishButtonProps {
   content: string;
-  platforms: Platform[];
+  platforms: string[];
   onPublish: () => Promise<PublishResult[]>;
+  onSchedule: (scheduledAt: string) => Promise<void>;
   disabled?: boolean;
 }
 
@@ -16,14 +18,21 @@ export function PublishButton({
   content,
   platforms,
   onPublish,
+  onSchedule,
   disabled,
 }: PublishButtonProps) {
   const [publishing, setPublishing] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const [showSchedule, setShowSchedule] = useState(false);
+  const [scheduleValue, setScheduleValue] = useState("");
 
   const hasContent = content.trim().length > 0;
   const hasPlatforms = platforms.length > 0;
   const canPublish = hasContent && hasPlatforms && !disabled;
+
+  const hasScheduleTime = scheduleValue.length > 0;
+  const isScheduleInFuture = hasScheduleTime && new Date(scheduleValue) > new Date();
+  const canSchedule = canPublish && isScheduleInFuture && !scheduling;
 
   const handlePublish = async () => {
     if (!canPublish) return;
@@ -32,6 +41,18 @@ export function PublishButton({
       await onPublish();
     } finally {
       setPublishing(false);
+    }
+  };
+
+  const handleSchedule = async () => {
+    if (!canSchedule) return;
+    setScheduling(true);
+    try {
+      await onSchedule(scheduleValue);
+      setShowSchedule(false);
+      setScheduleValue("");
+    } finally {
+      setScheduling(false);
     }
   };
 
@@ -52,7 +73,7 @@ export function PublishButton({
         ) : (
           <>
             <Send className="w-4 h-4" />
-            Publish to {platforms.length} platform{platforms.length !== 1 ? "s" : ""}
+            Publish to {platforms.length} account{platforms.length !== 1 ? "s" : ""}
           </>
         )}
       </Button>
@@ -68,7 +89,7 @@ export function PublishButton({
 
       {showSchedule && (
         <div
-          className="absolute bottom-full right-0 mb-2 p-4 rounded-xl border shadow-xl min-w-[280px] animate-fade-in"
+          className="absolute bottom-full right-0 mb-2 p-4 rounded-xl border shadow-xl min-w-[280px] animate-fade-in z-10"
           style={{
             borderColor: "#E0E0E0",
             backgroundColor: "#FFFFFF",
@@ -77,6 +98,8 @@ export function PublishButton({
           <p className="text-sm mb-3" style={{ color: "#7F7F7F" }}>Schedule post</p>
           <input
             type="datetime-local"
+            value={scheduleValue}
+            onChange={(e) => setScheduleValue(e.target.value)}
             className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:border-accent"
             style={{
               backgroundColor: "#F5F5F5",
@@ -85,8 +108,14 @@ export function PublishButton({
             }}
             min={new Date().toISOString().slice(0, 16)}
           />
-          <Button className="w-full mt-3" size="sm">
-            Schedule
+          <Button
+            className="w-full mt-3"
+            size="sm"
+            onClick={handleSchedule}
+            disabled={!canSchedule}
+            loading={scheduling}
+          >
+            {scheduling ? "Scheduling..." : "Schedule"}
           </Button>
         </div>
       )}

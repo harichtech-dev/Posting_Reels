@@ -14,9 +14,6 @@ export async function GET(req: Request) {
   const appId = process.env.FACEBOOK_APP_ID;
   const appSecret = process.env.FACEBOOK_APP_SECRET;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  const envPageId = process.env.FACEBOOK_PAGE_ID;
-  const envPageToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN;
-  const envIgId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID;
 
   if (!appId || !appSecret || !appUrl) {
     return NextResponse.redirect(`${appUrl}/dashboard/settings?error=not_configured`);
@@ -112,83 +109,80 @@ export async function GET(req: Request) {
 
     const connectedPlatforms: string[] = [];
 
+    // Upsert a lightweight Account representing the Facebook login identity.
+    // This is a non-postable grouping node — Pages nest under it.
+    await Account.findOneAndUpdate(
+      { userId: user._id, platform: "facebook", platformUserId: meData.id },
+      {
+        userId: user._id,
+        platform: "facebook",
+        platformUserId: meData.id,
+        platformUsername: meData.name ?? "Facebook Login",
+        platformName: "login",
+        accessToken: "n/a",
+      },
+      { upsert: true, new: true }
+    );
+
     if (pagesData?.data?.length > 0) {
       console.log("STEP 6 - Found", pagesData.data.length, "page(s)");
 
-      const page = pagesData.data[0];
-      const pageToken: string = page.access_token;
-      const pageId: string = page.id;
-      const pageName: string = page.name ?? "Facebook Page";
+      // Loop over EVERY page the user manages (not just the first one), so
+      // someone with multiple Facebook Pages can connect all of them.
+      for (const page of pagesData.data) {
+        const pageToken: string = page.access_token;
+        const pageId: string = page.id;
+        const pageName: string = page.name ?? "Facebook Page";
 
-      await Account.findOneAndUpdate(
-        { userId: user._id, platform: "facebook" },
-        {
-          userId: user._id,
-          platform: "facebook",
-          accessToken: pageToken,
-          platformUserId: pageId,
-          platformUsername: pageName,
-        },
-        { upsert: true, new: true }
-      );
-      connectedPlatforms.push("facebook");
-
-      const igRes = await fetch(
-        `${GRAPH_BASE}/${pageId}?fields=instagram_business_account{id,username}&access_token=${encodeURIComponent(pageToken)}`
-      );
-      const igData = await igRes.json();
-      const igId = igData?.instagram_business_account?.id;
-
-      if (igId) {
-        console.log("Found Instagram Business Account:", igId);
         await Account.findOneAndUpdate(
-          { userId: user._id, platform: "instagram" },
-          {
-            userId: user._id,
-            platform: "instagram",
-            accessToken: pageToken,
-            platformUserId: igId,
-            platformUsername: igData.instagram_business_account?.username ?? `ig_${igId}`,
-          },
-          { upsert: true, new: true }
-        );
-        connectedPlatforms.push("instagram");
-      }
-    } else {
-      // Fallback to env credentials
-      console.warn("STEP 6 - /me/accounts empty, trying env fallback...");
-
-      if (envPageId && envPageToken) {
-        await Account.findOneAndUpdate(
-          { userId: user._id, platform: "facebook" },
+          { userId: user._id, platform: "facebook", platformUserId: pageId },
           {
             userId: user._id,
             platform: "facebook",
-            accessToken: envPageToken,
-            platformUserId: envPageId,
-            platformUsername: "SHILP GROUP",
+            accessToken: pageToken,
+            platformUserId: pageId,
+            platformUsername: pageName,
+            parentPageId: meData.id,
           },
           { upsert: true, new: true }
         );
-        connectedPlatforms.push("facebook");
+        if (!connectedPlatforms.includes("facebook")) connectedPlatforms.push("facebook");
 
-        if (envIgId) {
+        // Check if THIS page has a linked Instagram Business account
+        const igRes = await fetch(
+          `${GRAPH_BASE}/${pageId}?fields=instagram_business_account{id,username,profile_picture_url}&access_token=${encodeURIComponent(pageToken)}`
+        );
+        const igData = await igRes.json();
+        const igId = igData?.instagram_business_account?.id;
+
+        if (igId) {
+          console.log("Found Instagram Business Account on page", pageName, ":", igId);
           await Account.findOneAndUpdate(
-            { userId: user._id, platform: "instagram" },
+            { userId: user._id, platform: "instagram", platformUserId: igId },
             {
               userId: user._id,
               platform: "instagram",
-              accessToken: envPageToken,
-              platformUserId: envIgId,
-              platformUsername: `ig_${envIgId}`,
+              // IG posting reuses the SAME page token as its parent FB page.
+              accessToken: pageToken,
+              platformUserId: igId,
+              platformUsername: igData.instagram_business_account?.username ?? `ig_${igId}`,
+              platformAvatar: igData.instagram_business_account?.profile_picture_url,
+              parentPageId: pageId,
+              platformName: pageName,
             },
             { upsert: true, new: true }
           );
-          connectedPlatforms.push("instagram");
+          if (!connectedPlatforms.includes("instagram")) connectedPlatforms.push("instagram");
         }
-      } else {
-        return NextResponse.redirect(`${appUrl}/dashboard/settings?error=no_facebook_page`);
       }
+    } else {
+      // No pages returned from Meta for this login. This is NOT an env
+      // config issue — it means the Facebook account the user just logged
+      // into doesn't manage any Facebook Page (or didn't grant the
+      // "pages_show_list" permission). There is no manual fallback here on
+      // purpose: everything must come from the real OAuth redirect.
+      console.warn("STEP 6 - /me/accounts returned no pages for this Facebook login.");
+      return NextResponse.redirect(`${appUrl}/dashboard/settings?error=no_facebook_page`);
     }
 
     for (const p of connectedPlatforms) {
@@ -204,8 +198,17 @@ export async function GET(req: Request) {
     return NextResponse.redirect(
       `${appUrl}/dashboard/settings?connected=${connectedPlatforms.join(",")}`
     );
-  } catch (err) {
+  } catch (err: any) {
     console.error("Facebook OAuth callback error:", err);
+    // MongoDB duplicate-key error (E11000) = stale index blocking second account
+    if (err?.code === 11000) {
+      console.error("[Facebook] E11000 duplicate key error:", JSON.stringify(err.keyPattern));
+      return NextResponse.redirect(
+        `${appUrl}/dashboard/settings?error=duplicate_key&detail=${encodeURIComponent(
+          `Stale index detected: ${JSON.stringify(err.keyPattern)}. Run: npx tsx scripts/fix-account-index.ts`
+        )}`
+      );
+    }
     return NextResponse.redirect(`${appUrl}/dashboard/settings?error=server_error`);
   }
 }

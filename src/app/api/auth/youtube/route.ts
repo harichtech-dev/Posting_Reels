@@ -10,7 +10,7 @@ export async function GET() {
 
   if (!clientId || !appUrl) {
     return NextResponse.json(
-      { error: "YouTube/Google App not configured. Set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env.local" },
+      { error: "YouTube/Google App not configured. Please contact support." },
       { status: 500 }
     );
   }

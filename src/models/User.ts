@@ -1,5 +1,13 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 
+export interface IUserPlan {
+  tier: "starter" | "personal" | "agency" | null;
+  accountLimit: number;
+  status: "trialing" | "active" | "expired" | "cancelled";
+  trialEndsAt?: Date;
+  selectedAt?: Date;
+}
+
 export interface IUser extends Document {
   name: string;
   email: string;
@@ -7,9 +15,30 @@ export interface IUser extends Document {
   image?: string;
   emailVerified?: Date;
   connectedPlatforms: string[];
+  plan: IUserPlan;
+  onboardingCompleted: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const UserPlanSchema = new Schema<IUserPlan>(
+  {
+    tier: {
+      type: String,
+      enum: ["starter", "personal", "agency", null],
+      default: null,
+    },
+    accountLimit: { type: Number, default: 0 },
+    status: {
+      type: String,
+      enum: ["trialing", "active", "expired", "cancelled"],
+      default: "trialing",
+    },
+    trialEndsAt: { type: Date },
+    selectedAt: { type: Date },
+  },
+  { _id: false }
+);
 
 const UserSchema = new Schema<IUser>(
   {
@@ -29,6 +58,8 @@ const UserSchema = new Schema<IUser>(
       enum: ["instagram", "facebook", "twitter", "youtube", "linkedin"],
       default: [],
     },
+    plan: { type: UserPlanSchema, default: () => ({}) },
+    onboardingCompleted: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

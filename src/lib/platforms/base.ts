@@ -4,6 +4,8 @@ export interface PublishOptions {
   userId: string;
   content: string;
   mediaUrls: string[];
+  accountId?: string;
+  collaborators?: string[];
 }
 
 export interface PublishResult {

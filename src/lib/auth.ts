@@ -4,6 +4,12 @@ import bcrypt from "bcryptjs";
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 
+const PLAN_LIMITS: Record<string, number> = {
+  starter: 1,
+  personal: 5,
+  agency: 25,
+};
+
 export const authOptions: NextAuthOptions = {
   providers: [
     CredentialsProvider({
@@ -71,14 +77,34 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
+
+        // Fetch plan + onboarding status on login
+        await connectDB();
+        const dbUser = await User.findById(user.id)
+          .select("plan onboardingCompleted")
+          .lean();
+
+        if (dbUser) {
+          token.planTier = dbUser.plan?.tier ?? null;
+          token.accountLimit = dbUser.plan?.accountLimit ?? 0;
+          token.onboardingCompleted = dbUser.onboardingCompleted ?? false;
+        }
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
         (session.user as { id: string }).id = token.id as string;
+        (session.user as any).plan = {
+          tier: token.planTier ?? null,
+          accountLimit: token.accountLimit ?? 0,
+          status: "trialing",
+        };
+        (session.user as any).onboardingCompleted = token.onboardingCompleted ?? false;
       }
       return session;
     },
   },
 };
+
+export { PLAN_LIMITS };

@@ -10,7 +10,7 @@ function getPageInfo(path: string): { title: string; description: string } {
   if (path === "/dashboard/compose") return { title: "Compose", description: "Create and publish content across your platforms" };
   if (path === "/dashboard/history") return { title: "History", description: "All your published posts" };
   if (path === "/dashboard/analytics") return { title: "Analytics", description: "Track your social media performance" };
-  if (path === "/dashboard/settings") return { title: "Settings", description: "Connect platforms & manage tokens" };
+  if (path === "/dashboard/settings") return { title: "Social Media", description: "Connect platforms & manage tokens" };
   return { title: "Dashboard", description: "" };
 }
 

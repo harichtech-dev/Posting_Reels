@@ -9,79 +9,41 @@ export class InstagramPlatform extends BasePlatform {
   readonly label = "Instagram";
 
   private async getIGCredentials(
-    userId: string
+    userId: string,
+    accountId?: string
   ): Promise<{ pageToken: string; igId: string } | null> {
-    // 1. Env fallback
-    const envPageToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN;
-    const envIgId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID;
-    if (envPageToken && envIgId) {
-      return { pageToken: envPageToken, igId: envIgId };
-    }
+    // Pick the exact Instagram account the user selected in Compose. If none
+    // was specified, fall back to the first connected Instagram account.
+    // No .env fallback and no manual App ID/Secret path here on purpose —
+    // this only works with a real Facebook OAuth connect done in Settings.
+    const igAccount = accountId
+      ? await Account.findOne({ _id: accountId, userId, platform: "instagram" })
+      : await Account.findOne({ userId, platform: "instagram" });
 
-    const igAccount = await Account.findOne({ userId, platform: "instagram" });
-    const fbAccount = await Account.findOne({ userId, platform: "facebook" });
     const igId = igAccount?.platformUserId;
 
     if (!igId || igId === "pending") {
-      console.warn("IG: Missing Instagram Business Account ID.");
+      console.warn("IG: No Instagram account connected. Connect Facebook in Settings.");
       return null;
     }
 
-    // 2. PREFERRED: Facebook tab me jo long-lived Page Access Token already
-    // save kiya hai, wahi token Instagram posting ke liye reuse karte hain
-    // (IG Business Account same Facebook Page se linked hota hai, isliye
-    // same Page Token Graph API me dono jagah kaam karta hai). Isse purana
-    // "App Secret se naya token banao" wala fragile flow hata diya — wahi
-    // baar-baar "Instagram token expired" error de raha tha.
-    if (fbAccount?.accessToken && fbAccount.accessToken !== "pending") {
-      return { pageToken: fbAccount.accessToken, igId };
+    // Every connected IG account stores the long-lived token of the exact
+    // Facebook Page it's linked to (saved automatically when the user
+    // connected Facebook in Settings) — so we always use its OWN token.
+    if (igAccount?.accessToken && igAccount.accessToken !== "pending") {
+      return { pageToken: igAccount.accessToken, igId };
     }
 
-    // 3. FALLBACK: agar Facebook tab connect nahi kiya, App ID/Secret se
-    // purana exchange flow try karo (advanced/legacy users ke liye).
-    const appId = igAccount?.appId;
-    const appSecret = igAccount?.appSecret;
-    const fbPageId = igAccount?.platformName;
-
-    if (!appId || !appSecret || !fbPageId) {
-      console.warn("IG: Missing credentials. Pehle Facebook tab connect karo, ya App ID/Secret/Page ID daalo.");
-      return null;
-    }
-
-    try {
-      // App Token lo
-      const appTokenRes = await fetch(
-        `${GRAPH_BASE}/oauth/access_token?client_id=${appId}&client_secret=${appSecret}&grant_type=client_credentials`
-      );
-      const appTokenData = await appTokenRes.json();
-      if (!appTokenData.access_token) {
-        console.error("IG: App token failed:", appTokenData);
-        return null;
-      }
-
-      // Page Token lo
-      const pageTokenRes = await fetch(
-        `${GRAPH_BASE}/${fbPageId}?fields=access_token&access_token=${appTokenData.access_token}`
-      );
-      const pageTokenData = await pageTokenRes.json();
-      if (pageTokenData.error || !pageTokenData.access_token) {
-        console.error("IG: Page token failed:", pageTokenData);
-        return null;
-      }
-
-      return { pageToken: pageTokenData.access_token, igId };
-    } catch (err) {
-      console.error("IG getIGCredentials error:", err);
-      return null;
-    }
+    console.warn("IG: Account connected but token missing. Reconnect Facebook in Settings.");
+    return null;
   }
 
   async publish(options: PublishOptions): Promise<PublishResult> {
-    const creds = await this.getIGCredentials(options.userId);
+    const creds = await this.getIGCredentials(options.userId, options.accountId);
     if (!creds) {
       return {
         success: false,
-        error: "Instagram not configured. Add App ID, App Secret, FB Page ID & IG Business ID in Settings.",
+        error: "Instagram not configured. Connect an Instagram account in Settings.",
       };
     }
 
@@ -95,25 +57,34 @@ export class InstagramPlatform extends BasePlatform {
       return { success: false, error: `Image URL must be public (https://...). Got: ${mediaUrl}` };
     }
 
+    // Build caption with collaborators mentioned
+    let caption = options.content;
+    if (options.collaborators && options.collaborators.length > 0) {
+      const mentions = options.collaborators.map((u) => `@${u.replace(/^@/, "")}`).join(" ");
+      caption = `${caption}\n\n${mentions}`;
+    }
+
     try {
-      // Step 1: Media container banao
+      // Step 1: Create media container
       console.log("=== Instagram Step 1: Create Media ===", { igId, mediaUrl });
+
+      const createBody: Record<string, unknown> = {
+        image_url: mediaUrl,
+        caption,
+        access_token: pageToken,
+      };
 
       const createRes = await fetch(`${GRAPH_BASE}/${igId}/media`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          image_url: mediaUrl,
-          caption: options.content,
-          access_token: pageToken,
-        }),
+        body: JSON.stringify(createBody),
       });
       const createData = await createRes.json();
 
       if (createData.error || !createData.id) {
         const e = createData.error || {};
         if (e.code === 190) {
-          return { success: false, error: "Instagram token expired. Re-save credentials in Settings." };
+          return { success: false, error: "Instagram token expired. Re-connect Facebook in Settings." };
         }
         return {
           success: false,
@@ -123,7 +94,7 @@ export class InstagramPlatform extends BasePlatform {
 
       console.log("IG container created:", createData.id);
 
-      // Step 2: Publish karo
+      // Step 2: Publish
       console.log("=== Instagram Step 2: Publish ===");
 
       const pubRes = await fetch(`${GRAPH_BASE}/${igId}/media_publish`, {

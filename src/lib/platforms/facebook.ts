@@ -9,82 +9,34 @@ export class FacebookPlatform extends BasePlatform {
   readonly label = "Facebook";
 
   /**
-   * Priority:
-   * 1. Settings mein manually saved long-lived Page Access Token (DB mein) —
-   *    ye properly permission-scoped hota hai aur practically expire nahi hota
-   *    jab tak permission revoke na ho.
-   * 2. App ID + App Secret se fresh token (sirf tab kaam karega jab App ko
-   *    Meta se "Page Public Metadata Access" feature approved ho — App Review).
-   * 3. .env fallback (legacy/manual).
+   * Uses the Page Access Token saved automatically when the user connected
+   * Facebook via the OAuth redirect in Settings. No .env fallback and no
+   * manual App ID/Secret exchange path — pure OAuth-connect only.
    */
   private async getFBCredentials(
-    userId: string
+    userId: string,
+    accountId?: string
   ): Promise<{ pageToken: string; pageId: string } | null> {
-    const fbAccount = await Account.findOne({ userId, platform: "facebook" });
+    const fbAccount = accountId
+      ? await Account.findOne({ _id: accountId, userId, platform: "facebook" })
+      : await Account.findOne({ userId, platform: "facebook" });
 
-    const pageId =
-      fbAccount?.platformName?.trim() || fbAccount?.platformUserId?.trim();
+    const pageId = fbAccount?.platformUserId?.trim();
 
-    // 1. Manually saved real Page Access Token (preferred — no App Review needed)
-    if (
-      fbAccount?.accessToken &&
-      fbAccount.accessToken !== "pending" &&
-      pageId &&
-      pageId !== fbAccount?.appId
-    ) {
-      return { pageToken: fbAccount.accessToken, pageId };
-    }
-
-    const appId = fbAccount?.appId;
-    const appSecret = fbAccount?.appSecret;
-
-    // 2. App ID/Secret based auto-refresh (works only with App Review approval)
-    if (appId && appSecret && pageId) {
-      try {
-        const appTokenRes = await fetch(
-          `${GRAPH_BASE}/oauth/access_token?client_id=${appId}&client_secret=${appSecret}&grant_type=client_credentials`
-        );
-        const appTokenData = await appTokenRes.json();
-        if (!appTokenData.access_token) {
-          console.error("FB: App token failed:", appTokenData);
-        } else {
-          const pageTokenRes = await fetch(
-            `${GRAPH_BASE}/${pageId}?fields=access_token&access_token=${appTokenData.access_token}`
-          );
-          const pageTokenData = await pageTokenRes.json();
-          if (pageTokenData.access_token) {
-            return { pageToken: pageTokenData.access_token, pageId };
-          }
-          console.error("FB: Page token failed:", pageTokenData);
-        }
-      } catch (err) {
-        console.error("FB getFBCredentials error:", err);
-      }
-    }
-
-    // 2b. Even if app-token method failed, a manually saved token in DB still works
     if (fbAccount?.accessToken && fbAccount.accessToken !== "pending" && pageId) {
       return { pageToken: fbAccount.accessToken, pageId };
-    }
-
-    // 3. Last resort: .env values (legacy/manual setup)
-    const envPageToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN;
-    const envPageId = process.env.FACEBOOK_PAGE_ID;
-    if (envPageToken && envPageId) {
-      return { pageToken: envPageToken, pageId: envPageId };
     }
 
     return null;
   }
 
   async publish(options: PublishOptions): Promise<PublishResult> {
-    const creds = await this.getFBCredentials(options.userId);
+    const creds = await this.getFBCredentials(options.userId, options.accountId);
 
     if (!creds) {
       return {
         success: false,
-        error:
-          "Facebook configured nahi hai. Settings mein App ID, App Secret & Page ID add karo — ek baar add karne ke baad token khud-ba-khud refresh hota rahega.",
+        error: "Facebook not connected. Go to Settings and connect Facebook.",
       };
     }
 
@@ -131,7 +83,7 @@ export class FacebookPlatform extends BasePlatform {
           return {
             success: false,
             error:
-              "Page Token invalid ho gaya. Settings mein App ID / App Secret / Page ID dobara check karo (ye galat ya purane Page ke ho sakte hain).",
+              "Page Token invalid ho gaya. Settings mein jaake Facebook ko dubara Connect karo.",
           };
         }
         if (code === 200 || code === 10) {
@@ -161,7 +113,7 @@ export class FacebookPlatform extends BasePlatform {
     if (externalId.startsWith("demo_")) return { success: true };
 
     const creds = userId ? await this.getFBCredentials(userId) : null;
-    const pageToken = creds?.pageToken || process.env.FACEBOOK_PAGE_ACCESS_TOKEN;
+    const pageToken = creds?.pageToken;
     if (!pageToken) return { success: false, error: "No page token for delete" };
 
     try {

@@ -18,7 +18,7 @@ export async function GET() {
 
   if (!clientId || !appUrl) {
     return NextResponse.json(
-      { error: "Twitter App not configured. Set TWITTER_CLIENT_ID / TWITTER_CLIENT_SECRET in .env.local" },
+      { error: "Twitter App not configured. Please contact support." },
       { status: 500 }
     );
   }

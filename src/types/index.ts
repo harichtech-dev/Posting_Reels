@@ -1,5 +1,19 @@
 export type Platform = "instagram" | "facebook" | "twitter" | "youtube" | "linkedin";
 
+// A single connected account/page (e.g. one specific Facebook Page, or one
+// specific Instagram Business account). A user can have several of these
+// for the same platform.
+export interface ConnectedAccount {
+  id: string;
+  platform: Platform;
+  platformUsername?: string;
+  platformUserId?: string;
+  platformAvatar?: string;
+  platformName?: string;
+  parentPageId?: string;
+  isConnected: boolean;
+}
+
 export type PlatformStatus = "idle" | "loading" | "success" | "error";
 
 export interface PlatformConfig {
@@ -37,12 +51,24 @@ export interface PublishedPost {
   updatedAt: Date;
 }
 
+export type PlanTier = "starter" | "personal" | "agency";
+
+export interface UserPlan {
+  tier: PlanTier | null;
+  accountLimit: number;
+  status: "trialing" | "active" | "expired" | "cancelled";
+  trialEndsAt?: string;
+  selectedAt?: string;
+}
+
 export interface User {
   id: string;
   name: string;
   email: string;
   image?: string;
   connectedPlatforms: Platform[];
+  plan: UserPlan;
+  onboardingCompleted: boolean;
 }
 
 export interface PublishResult {

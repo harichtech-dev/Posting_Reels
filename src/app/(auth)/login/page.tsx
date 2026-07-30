@@ -1,8 +1,6 @@
 "use client";
 
-import { useState, FormEvent } from "react";
-import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
+import { useState, FormEvent, useEffect } from "react";
 import Link from "next/link";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
@@ -10,9 +8,19 @@ import { PenSquare } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [callbackUrl, setCallbackUrl] = useState("/dashboard");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const cb = params.get("callbackUrl");
+    // If callbackUrl is /onboarding/* or /dashboard/*, use it
+    // Otherwise redirect to onboarding (middleware will skip if already done)
+    if (cb && (cb.startsWith("/onboarding") || cb.startsWith("/dashboard"))) {
+      setCallbackUrl(cb);
+    }
+  }, []);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -24,6 +32,7 @@ export default function LoginPage() {
     const password = formData.get("password") as string;
 
     try {
+      const { signIn } = await import("next-auth/react");
       const result = await signIn("credentials", {
         email,
         password,
@@ -35,8 +44,8 @@ export default function LoginPage() {
         return;
       }
 
-      router.push("/dashboard");
-      router.refresh();
+      // Always go to onboarding first — middleware skips if already done
+      window.location.href = callbackUrl || "/onboarding/plan-selection";
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
